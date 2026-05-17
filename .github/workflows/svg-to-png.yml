@@ -1,0 +1,51 @@
+name: SVG to PNG
+
+on:
+  push:
+    paths:
+      - "svg/**"
+      - "scripts/sync-svg-png-assets.sh"
+      - ".github/workflows/svg-to-png.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: svg-to-png-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install rsvg-convert
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+
+      - name: Sync PNGs and latest assets
+        run: bash scripts/sync-svg-png-assets.sh
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A png README.txt
+          shopt -s nullglob
+          {
+            git ls-files "latest_*.svg" "latest_*.png" "1800x900_latest_*.png" "3600x1800_latest_*.png" 2>/dev/null || true
+            printf "%s\n" latest_*.svg latest_*.png 1800x900_latest_*.png 3600x1800_latest_*.png
+          } | sort -u | while read -r f; do
+            [[ -n "$f" ]] && git add -- "$f"
+          done
+          if git diff --cached --quiet; then
+            echo "No asset changes to commit."
+          else
+            git commit -m "chore: sync SVG raster exports and latest_* assets"
+            git push
+          fi
